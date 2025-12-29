@@ -1,13 +1,26 @@
-cmake_minimum_required(VERSION 3.2)
+cmake_minimum_required(VERSION 3.14)
 
 if(POLICY CMP0074)
     cmake_policy(SET CMP0074 NEW)
 endif()
 
-add_subdirectory("libs/pugixml")
-add_subdirectory("libs/activity-monitor")
-
 project(EyeLeo VERSION 1.3.6)
+
+# PugiXml dependency
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/libs/pugixml/CMakeLists.txt")
+    add_subdirectory("libs/pugixml")
+else()
+    message(STATUS "PugiXml submodule not found, downloading via FetchContent...")
+    include(FetchContent)
+    FetchContent_Declare(
+        pugixml
+        GIT_REPOSITORY https://github.com/zeux/pugixml.git
+        GIT_TAG        v1.13
+    )
+    FetchContent_MakeAvailable(pugixml)
+endif()
+
+add_subdirectory("libs/activity-monitor")
 
 set(SOURCE_FILES_FOLDER ${CMAKE_CURRENT_SOURCE_DIR}/source/code)
 add_executable(EyeLeo WIN32 ${SOURCE_FILES_FOLDER}/main.cpp)
@@ -36,22 +49,48 @@ set_target_properties(EyeLeo PROPERTIES
         CXX_STANDARD_REQUIRED ON)
 
 # wxWidgets dependency
-if(CMAKE_BUILD_TYPE STREQUAL "Release")
-    set(wxWidgets_USE_DEBUG OFF)
+option(EYELEO_USE_FETCHCONTENT_WX "Force use of FetchContent for wxWidgets" OFF)
+
+if(NOT EYELEO_USE_FETCHCONTENT_WX)
+    find_package(wxWidgets QUIET COMPONENTS core base adv)
 endif()
-find_package(wxWidgets REQUIRED COMPONENTS core base adv)
 
-target_include_directories(EyeLeo PRIVATE ${wxWidgets_INCLUDE_DIRS})
-target_link_libraries(EyeLeo PRIVATE ${wxWidgets_LIBRARIES})
+if(wxWidgets_FOUND)
+    message(STATUS "Found installed wxWidgets: ${wxWidgets_VERSION}")
+    target_include_directories(EyeLeo PRIVATE ${wxWidgets_INCLUDE_DIRS})
+    target_link_libraries(EyeLeo PRIVATE ${wxWidgets_LIBRARIES})
 
-target_compile_definitions(EyeLeo PRIVATE
+    target_compile_definitions(EyeLeo PRIVATE
         -D__WXMSW__
         -DwxUSE_TASKBARICON_BALLOONS)
+else()
+    message(STATUS "wxWidgets not found, downloading and building via FetchContent...")
+    include(FetchContent)
+    FetchContent_Declare(
+        wxWidgets
+        GIT_REPOSITORY https://github.com/wxWidgets/wxWidgets.git
+        GIT_TAG        v3.2.2
+    )
+
+    set(wxBUILD_SHARED OFF CACHE BOOL "" FORCE)
+    set(wxBUILD_SAMPLES OFF CACHE BOOL "" FORCE)
+    set(wxBUILD_TESTS OFF CACHE BOOL "" FORCE)
+    set(wxBUILD_DEMOS OFF CACHE BOOL "" FORCE)
+    set(wxBUILD_PRECOMP ON CACHE BOOL "" FORCE)
+
+    FetchContent_MakeAvailable(wxWidgets)
+
+    target_link_libraries(EyeLeo PRIVATE wx::core wx::base wx::adv)
+
+    # wxWidgets targets usually define __WXMSW__, but we need our custom define
+    target_compile_definitions(EyeLeo PRIVATE
+        -DwxUSE_TASKBARICON_BALLOONS)
+endif()
 
 target_compile_definitions(EyeLeo PRIVATE
         -D$<$<CONFIG:DEBUG>:__WXDEBUG__>)
 
-# PugiXml dependency
+# PugiXml linking
 target_link_libraries(EyeLeo PRIVATE pugixml)
 
 target_compile_definitions(pugixml PUBLIC
